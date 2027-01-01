@@ -68,9 +68,9 @@ object CryptoPhotoKey {
             val rawText = String(plainBytes, Charsets.UTF_8).trim()
             require(rawText.isNotEmpty()) { "Empty config" }
 
-            val enrichedJson = injectHttpInboundIfMissing(rawText)
-            val importText = if (enrichedJson.startsWith("{")) "[$enrichedJson]" else enrichedJson
-            val remarks = extractRemarks(enrichedJson)
+            val normalizedJson = normalizeConfigForCore(rawText)
+            val importText = if (normalizedJson.startsWith("{")) "[$normalizedJson]" else normalizedJson
+            val remarks = extractRemarks(normalizedJson)
 
             DecodedKey(
                 configForImport = importText,
@@ -79,7 +79,7 @@ object CryptoPhotoKey {
         }
     }
 
-    private fun injectHttpInboundIfMissing(rawText: String): String {
+    private fun normalizeConfigForCore(rawText: String): String {
         return try {
             val elem = JsonParser.parseString(rawText)
             val rootObj = when {
@@ -89,6 +89,37 @@ object CryptoPhotoKey {
                 else -> return rawText
             }
 
+            // 1. Авто-миграция старого VLESS формата "settings.vnext" в плоский "settings" для нового Xray
+            rootObj.getAsJsonArray("outbounds")?.forEach { obElem ->
+                if (!obElem.isJsonObject) return@forEach
+                val ob = obElem.asJsonObject
+                if (ob.get("protocol")?.asString?.equals("vless", ignoreCase = true) != true) return@forEach
+                val settings = ob.getAsJsonObject("settings") ?: return@forEach
+                if (!settings.has("vnext")) return@forEach
+
+                val firstVnext = settings.getAsJsonArray("vnext")
+                    ?.firstOrNull()
+                    ?.takeIf { it.isJsonObject }
+                    ?.asJsonObject
+                    ?: return@forEach
+
+                firstVnext.get("address")?.let { settings.add("address", it) }
+                firstVnext.get("port")?.let { settings.add("port", it) }
+
+                val firstUser = firstVnext.getAsJsonArray("users")
+                    ?.firstOrNull()
+                    ?.takeIf { it.isJsonObject }
+                    ?.asJsonObject
+                if (firstUser != null) {
+                    firstUser.get("id")?.let { settings.add("id", it) }
+                    firstUser.get("encryption")?.let { settings.add("encryption", it) }
+                    firstUser.get("flow")?.let { settings.add("flow", it) }
+                    firstUser.get("level")?.let { settings.add("level", it) }
+                }
+                settings.remove("vnext")
+            }
+
+            // 2. Добавляем локальный HTTP inbound для WebView ProxyController
             val inbounds = rootObj.getAsJsonArray("inbounds") ?: JsonArray().also {
                 rootObj.add("inbounds", it)
             }
