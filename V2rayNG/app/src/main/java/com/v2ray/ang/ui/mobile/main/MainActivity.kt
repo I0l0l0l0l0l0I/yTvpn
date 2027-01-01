@@ -1,271 +1,722 @@
 package com.v2ray.ang.ui.mobile.main
 
+import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.VpnService
-import android.os.Build
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
-import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.R
+import com.v2ray.ang.CryptoPhotoKey
 import com.v2ray.ang.core.LauncherManager
-import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
-import com.v2ray.ang.extension.toast
-import com.v2ray.ang.handler.SettingsChangeManager
-import com.v2ray.ang.handler.SettingsManager
-import com.v2ray.ang.helper.FileChooserHelper
-import com.v2ray.ang.helper.QRCodeScanContract
-import com.v2ray.ang.ui.mobile.AboutActivity
-import com.v2ray.ang.ui.mobile.BackupActivity
-import com.v2ray.ang.ui.mobile.CheckUpdateActivity
-import com.v2ray.ang.ui.mobile.LogcatActivity
-import com.v2ray.ang.ui.mobile.PerAppProxyActivity
-import com.v2ray.ang.ui.mobile.RoutingSettingActivity
-import com.v2ray.ang.ui.mobile.SettingsActivity
-import com.v2ray.ang.ui.mobile.SubSettingActivity
-import com.v2ray.ang.ui.mobile.UserAssetActivity
+import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.mobile.base.HelperBaseComponentActivity
-import com.v2ray.ang.ui.mobile.main.component.MainDestination
-import com.v2ray.ang.ui.mobile.main.component.MainScreen
-import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
-import com.v2ray.ang.ui.mobile.server.ServerCustomConfigActivity
-import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
-import com.v2ray.ang.ui.mobile.server.ServerHttpActivity
-import com.v2ray.ang.ui.mobile.server.ServerHysteria2Activity
-import com.v2ray.ang.ui.mobile.server.ServerMasqueActivity
-import com.v2ray.ang.ui.mobile.server.ServerProxyChainActivity
-import com.v2ray.ang.ui.mobile.server.ServerShadowsocksActivity
-import com.v2ray.ang.ui.mobile.server.ServerSocksActivity
-import com.v2ray.ang.ui.mobile.server.ServerTrojanActivity
-import com.v2ray.ang.ui.mobile.server.ServerVlessActivity
-import com.v2ray.ang.ui.mobile.server.ServerVmessActivity
-import com.v2ray.ang.ui.mobile.server.ServerWireguardActivity
-import com.v2ray.ang.util.Base64Util
-import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-open class MainActivity : HelperBaseComponentActivity() {
+class MainActivity : HelperBaseComponentActivity() {
 
-    protected val mainViewModel: MainViewModel by viewModels {
+    companion object {
+        private const val CODE_UNLOCK_YOUTUBE = "18349276"
+        private const val CODE_IMPORT_KEY = "67294381"
+        private const val ACTION_SHORTCUT_SEARCH = "com.video.ytplayer.SHORTCUT_SEARCH"
+        private const val YOUTUBE_HOME_URL = "https://m.youtube.com"
+        private const val MODE_PROXY_ONLY = "Proxy only"
+    }
+
+    private val mainViewModel: MainViewModel by viewModels {
         MainViewModel.Factory(application)
     }
 
-    private val files = FileChooserHelper(this, onFileSelected = { mainViewModel.importConfigFile(it) })
+    private var hasProfileState by mutableStateOf(false)
+    private var isSearchOpenState by mutableStateOf(false)
+    private var searchQueryState by mutableStateOf("")
+    private var isUnlockedState by mutableStateOf(false)
+    private var isProxyReadyForWebView by mutableStateOf(false)
 
-    private val qrScanner = registerForActivityResult(QRCodeScanContract()) { text ->
-        if (text != null) mainViewModel.onAction(MainAction.ImportBatchConfig(text))
-    }
+    private var activeWebView: WebView? = null
+    private var customVideoView: View? = null
+    private var customVideoCallback: WebChromeClient.CustomViewCallback? = null
+    private var fullscreenContainer: FrameLayout? = null
 
-    private val requestVpnPermission =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startV2Ray()
-        }
-
-    private val profileEditorLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode != RESULT_OK) return@registerForActivityResult
-            val data = result.data ?: return@registerForActivityResult
-            val action = data.getStringExtra(ProfileEditorResult.EXTRA_ACTION)
-                ?: return@registerForActivityResult
-            if (action != ProfileEditorResult.ACTION_SAVED &&
-                action != ProfileEditorResult.ACTION_DELETED
-            ) return@registerForActivityResult
-            val restartService = data.getBooleanExtra(
-                ProfileEditorResult.EXTRA_RESTART_SERVICE, false
-            )
-            val selectedProfileSaved = action == ProfileEditorResult.ACTION_SAVED &&
-                    data.getStringExtra(ProfileEditorResult.EXTRA_GUID) == mainViewModel.uiState.value.selectedGuid
-            mainViewModel.onAction(MainAction.RefreshGroups)
-            if (restartService || selectedProfileSaved) LauncherManager.restartService(this)
-        }
-
-    protected val settingsActivityLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            val restartService = SettingsChangeManager.consumeRestartService()
-            val refreshGroups = SettingsChangeManager.consumeSetupGroupTab()
-            mainViewModel.refreshUiSettings()
-            if (refreshGroups) mainViewModel.onAction(MainAction.RefreshGroups)
-            if (restartService) LauncherManager.restartService(this)
+    private val pickPhotoKeyLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri != null) {
+                importPhotoKeyAsync(uri)
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mainViewModel.onAction(MainAction.Initialize)
-
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
-        handleRefreshIntent(intent)
+        MmkvManager.encodeSettings(AppConfig.PREF_MODE, MODE_PROXY_ONLY)
+        handleShortcutIntent(intent)
+        loadSavedProfileStateAsync()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleRefreshIntent(intent)
+        handleShortcutIntent(intent)
     }
 
-    private fun handleRefreshIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(AppConfig.EXTRA_REFRESH_AFTER_IMPORT, false) == true) {
-            intent.removeExtra(AppConfig.EXTRA_REFRESH_AFTER_IMPORT)
-            mainViewModel.onAction(MainAction.RefreshGroups)
+    private fun handleShortcutIntent(intent: Intent?) {
+        if (intent?.action == ACTION_SHORTCUT_SEARCH && !isUnlockedState) {
+            isSearchOpenState = true
         }
+    }
+
+    private fun loadSavedProfileStateAsync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val selectedGuid = MmkvManager.getSelectServer()
+            val allServers = MmkvManager.decodeAllServerList()
+            val targetGuid = when {
+                !selectedGuid.isNullOrEmpty() && MmkvManager.decodeServerConfig(selectedGuid) != null -> selectedGuid
+                allServers.isNotEmpty() -> {
+                    val first = allServers.first()
+                    MmkvManager.setSelectServer(first)
+                    first
+                }
+                else -> null
+            }
+
+            withContext(Dispatchers.Main) {
+                hasProfileState = targetGuid != null
+                if (targetGuid != null) {
+                    mainViewModel.updateSelectedGuid(targetGuid)
+                }
+            }
+        }
+    }
+
+    private fun importPhotoKeyAsync(uri: Uri) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val bytes = try {
+                contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (_: Exception) {
+                null
+            }
+
+            if (bytes == null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "Ошибка чтения файла", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            val decrypted = CryptoPhotoKey.extractAndDecrypt(bytes)
+            decrypted.fold(
+                onSuccess = { decoded ->
+                    MmkvManager.removeAllServer()
+                    val (count, _) = AngConfigManager.importBatchConfig(
+                        decoded.configForImport,
+                        "",
+                        false
+                    )
+                    val targetGuid = MmkvManager.decodeAllServerList().firstOrNull()
+                    if (count > 0 && targetGuid != null) {
+                        MmkvManager.setSelectServer(targetGuid)
+                        MmkvManager.encodeSettings(AppConfig.PREF_MODE, MODE_PROXY_ONLY)
+                        val wasRunning = mainViewModel.uiState.value.isRunning
+                        withContext(Dispatchers.Main) {
+                            mainViewModel.updateSelectedGuid(targetGuid)
+                            hasProfileState = true
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Ключ обновлён: ${decoded.profileName}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (wasRunning) {
+                                LauncherManager.restartService(this@MainActivity)
+                            }
+                        }
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(this@MainActivity, "Ошибка импорта", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onFailure = {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@MainActivity, "Неверная картинка-ключ", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+    }
+
+    private fun handleSearchSubmit(rawQuery: String) {
+        val q = rawQuery.trim()
+        searchQueryState = ""
+        isSearchOpenState = false
+
+        when (q) {
+            CODE_IMPORT_KEY -> {
+                pickPhotoKeyLauncher.launch(arrayOf("image/png", "image/*"))
+            }
+
+            CODE_UNLOCK_YOUTUBE -> {
+                // Если ключ ещё не загружен — никаких подсказок, остаётся бесконечная загрузка
+                if (!hasProfileState) return
+
+                val targetGuid = MmkvManager.getSelectServer()
+                    ?: MmkvManager.decodeAllServerList().firstOrNull()
+                if (targetGuid.isNullOrEmpty()) {
+                    hasProfileState = false
+                    return
+                }
+
+                MmkvManager.encodeSettings(AppConfig.PREF_MODE, MODE_PROXY_ONLY)
+                MmkvManager.setSelectServer(targetGuid)
+                mainViewModel.updateSelectedGuid(targetGuid)
+                isUnlockedState = true
+
+                if (!mainViewModel.uiState.value.isRunning) {
+                    LauncherManager.startService(this, targetGuid)
+                }
+            }
+
+            else -> {
+                // Обычный запрос: остаёмся на бесконечной загрузке (алиби)
+            }
+        }
+    }
+
+    private fun applyWebViewProxy(onReady: () -> Unit) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            val proxyConfig = ProxyConfig.Builder()
+                .addProxyRule("http://127.0.0.1:${CryptoPhotoKey.WEBVIEW_HTTP_PORT}")
+                .build()
+            ProxyController.getInstance().setProxyOverride(
+                proxyConfig,
+                { runnable -> runnable.run() },
+                { onReady() }
+            )
+        } else {
+            onReady()
+        }
+    }
+
+    private fun clearWebViewProxy() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            try {
+                ProxyController.getInstance().clearProxyOverride({ it.run() }, {})
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun shutdownAndExit() {
+        isUnlockedState = false
+        isProxyReadyForWebView = false
+        customVideoCallback?.onCustomViewHidden()
+        customVideoCallback = null
+        customVideoView = null
+        activeWebView?.apply {
+            stopLoading()
+            destroy()
+        }
+        activeWebView = null
+        clearWebViewProxy()
+        LauncherManager.stopService(this)
+        finishAndRemoveTask()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            clearWebViewProxy()
+            LauncherManager.stopService(this)
+        }
+        activeWebView?.destroy()
+        activeWebView = null
+        super.onDestroy()
     }
 
     @Composable
     override fun ScreenContent() {
-        BackHandler { moveTaskToBack(false) }
-        MainContent(mainViewModel, ::handleMainAction, ::navigateTo)
+        val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+        val isRunning = uiState.isRunning
+
+        LaunchedEffect(isUnlockedState, isRunning) {
+            if (isUnlockedState && isRunning && !isProxyReadyForWebView) {
+                applyWebViewProxy {
+                    isProxyReadyForWebView = true
+                }
+            } else if (isUnlockedState && !isRunning && isProxyReadyForWebView) {
+                // Если прокси упал (например, пропал Wi-Fi Kill-Switch)
+                isUnlockedState = false
+                isProxyReadyForWebView = false
+                clearWebViewProxy()
+            }
+        }
+
+        BackHandler {
+            if (customVideoView != null) {
+                customVideoCallback?.onCustomViewHidden()
+                return@BackHandler
+            }
+            val wv = activeWebView
+            if (isUnlockedState && wv != null && wv.canGoBack()) {
+                wv.goBack()
+                return@BackHandler
+            }
+            if (isSearchOpenState) {
+                isSearchOpenState = false
+                searchQueryState = ""
+                return@BackHandler
+            }
+            shutdownAndExit()
+        }
+
+        if (isUnlockedState && isProxyReadyForWebView) {
+            YouTubeWebViewScreen()
+        } else {
+            FakeYouTubeLoadingScreen(
+                isSearchOpen = isSearchOpenState,
+                searchQuery = searchQueryState,
+                onSearchOpen = { isSearchOpenState = true },
+                onSearchClose = {
+                    isSearchOpenState = false
+                    searchQueryState = ""
+                },
+                onQueryChange = { searchQueryState = it },
+                onSubmit = ::handleSearchSubmit
+            )
+        }
     }
 
     @Composable
-    protected open fun MainContent(
-        mainViewModel: MainViewModel,
-        onAction: (MainAction) -> Unit,
-        onNavigate: (MainDestination) -> Unit
+    private fun FakeYouTubeLoadingScreen(
+        isSearchOpen: Boolean,
+        searchQuery: String,
+        onSearchOpen: () -> Unit,
+        onSearchClose: () -> Unit,
+        onQueryChange: (String) -> Unit,
+        onSubmit: (String) -> Unit
     ) {
-        MainScreen(mainViewModel, onAction, onNavigate)
-    }
+        val bgDark = Color(0xFF0F0F0F)
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
 
-    private fun handleMainAction(action: MainAction) {
-        when (action) {
-            MainAction.ToggleService -> handleFabAction()
-            MainAction.TestCurrentServer -> handleLayoutTestClick()
-            MainAction.ImportQRcode -> qrScanner.launch(Unit)
-            MainAction.ImportConfigLocal -> files.launch()
-            is MainAction.ImportManually -> importManually(action.type)
-            MainAction.RestartService -> LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
-            MainAction.LocateSelectedServer -> mainViewModel.triggerLocateSelectedServer()
-            MainAction.Exit -> {
-                LauncherManager.stopService(this)
-                finishAndRemoveTask()
-            }
-
-            is MainAction.SelectServer -> setSelectServer(action.guid)
-            is MainAction.EditServer -> editServer(action.guid, action.profile)
-            else -> mainViewModel.onAction(action)
-        }
-    }
-
-    private fun navigateTo(destination: MainDestination) {
-        val intent = when (destination) {
-            MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
-            MainDestination.PerAppProxy -> Intent(this, PerAppProxyActivity::class.java)
-            MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)
-            MainDestination.UserAssets -> Intent(this, UserAssetActivity::class.java)
-            MainDestination.Settings -> Intent(this, SettingsActivity::class.java)
-            MainDestination.Logcat -> Intent(this, LogcatActivity::class.java)
-            MainDestination.CheckUpdate -> Intent(this, CheckUpdateActivity::class.java)
-            MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
-            MainDestination.About -> Intent(this, AboutActivity::class.java)
-            MainDestination.Promotion -> {
-                Utils.openUri(
-                    this,
-                    "${Base64Util.decode(AppConfig.APP_PROMOTION_URL)}?t=${System.currentTimeMillis()}"
-                )
-                return
+        LaunchedEffect(isSearchOpen) {
+            if (isSearchOpen) {
+                focusRequester.requestFocus()
+                keyboard?.show()
             }
         }
-        settingsActivityLauncher.launch(intent)
-    }
 
-    private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
-            LauncherManager.stopService(this)
-        } else {
-            requestServiceStart()
-        }
-    }
-
-    private fun requestServiceStart() {
-        if (!SettingsManager.isVpnMode()) {
-            startV2Ray()
-            return
-        }
-        val intent = VpnService.prepare(this)
-        if (intent == null) startV2Ray() else requestVpnPermission.launch(intent)
-    }
-
-    private fun handleLayoutTestClick() {
-        if (mainViewModel.uiState.value.isRunning) {
-            mainViewModel.testCurrentServerRealPing()
-        }
-    }
-
-    private fun startV2Ray() {
-        if (mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
-            toast(R.string.title_file_chooser)
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgDark)
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
-        }
-        LauncherManager.startService(this)
-    }
+            // Верхняя шапка в стиле YouTube
+            if (isSearchOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Стрелка Назад
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSearchClose() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            val stroke = 2.dp.toPx()
+                            drawLine(
+                                color = Color.White,
+                                start = Offset(size.width * 0.2f, size.height / 2),
+                                end = Offset(size.width * 0.85f, size.height / 2),
+                                strokeWidth = stroke,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color.White,
+                                start = Offset(size.width * 0.2f, size.height / 2),
+                                end = Offset(size.width * 0.5f, size.height * 0.2f),
+                                strokeWidth = stroke,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color.White,
+                                start = Offset(size.width * 0.2f, size.height / 2),
+                                end = Offset(size.width * 0.5f, size.height * 0.8f),
+                                strokeWidth = stroke,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
 
-    private fun importManually(createConfigType: Int) {
-        val intent = when (createConfigType) {
-            EConfigType.POLICYGROUP.value -> Intent(this, ServerGroupActivity::class.java)
-            EConfigType.PROXYCHAIN.value -> Intent(this, ServerProxyChainActivity::class.java)
-            EConfigType.VMESS.value -> Intent(this, ServerVmessActivity::class.java)
-            EConfigType.VLESS.value -> Intent(this, ServerVlessActivity::class.java)
-            EConfigType.SHADOWSOCKS.value -> Intent(this, ServerShadowsocksActivity::class.java)
-            EConfigType.SOCKS.value -> Intent(this, ServerSocksActivity::class.java)
-            EConfigType.HTTP.value -> Intent(this, ServerHttpActivity::class.java)
-            EConfigType.TROJAN.value -> Intent(this, ServerTrojanActivity::class.java)
-            EConfigType.WIREGUARD.value -> Intent(this, ServerWireguardActivity::class.java)
-            EConfigType.HYSTERIA2.value -> Intent(this, ServerHysteria2Activity::class.java)
-            EConfigType.MASQUE.value -> Intent(this, ServerMasqueActivity::class.java)
-            else -> Intent(this, ServerHttpActivity::class.java).apply {
-                putExtra("createConfigType", createConfigType)
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF272727))
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Поиск на YouTube",
+                                color = Color(0xFFAAAAAA),
+                                fontSize = 15.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(Color.White),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboard?.hide()
+                                    onSubmit(searchQuery)
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Кнопка подтверждения поиска (лупа)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                keyboard?.hide()
+                                onSubmit(searchQuery)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SearchIcon()
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        YouTubeLogoBadge()
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "YouTube",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSearchOpen() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SearchIcon()
+                    }
+                }
             }
-        }.apply {
-            putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
+
+            // Полоска чипсов-заглушек как на главной YouTube
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Все", "Музыка", "Новости", "Видео").forEachIndexed { idx, label ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (idx == 0) Color.White else Color(0xFF272727))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (idx == 0) Color.Black else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Центр экрана: бесконечная загрузка без подсказок
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFAAAAAA),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(42.dp)
+                )
+            }
         }
-        profileEditorLauncher.launch(intent)
     }
 
-    private fun editServer(guid: String, profile: ProfileItem) {
-        val activityClass = when (profile.configType) {
-            EConfigType.CUSTOM, EConfigType.CUSTOM_OUTBOUND -> ServerCustomConfigActivity::class.java
-            EConfigType.POLICYGROUP -> ServerGroupActivity::class.java
-            EConfigType.PROXYCHAIN -> ServerProxyChainActivity::class.java
-            EConfigType.VMESS -> ServerVmessActivity::class.java
-            EConfigType.VLESS -> ServerVlessActivity::class.java
-            EConfigType.SHADOWSOCKS -> ServerShadowsocksActivity::class.java
-            EConfigType.SOCKS -> ServerSocksActivity::class.java
-            EConfigType.HTTP -> ServerHttpActivity::class.java
-            EConfigType.TROJAN -> ServerTrojanActivity::class.java
-            EConfigType.WIREGUARD -> ServerWireguardActivity::class.java
-            EConfigType.HYSTERIA2 -> ServerHysteria2Activity::class.java
-            EConfigType.MASQUE -> ServerMasqueActivity::class.java
-            else -> ServerHttpActivity::class.java
-        }
-        val intent = Intent(this, activityClass).apply {
-            putExtra("guid", guid)
-            putExtra("isRunning", mainViewModel.uiState.value.isRunning)
-            putExtra("createConfigType", profile.configType.value)
-            putExtra("subscriptionId", mainViewModel.uiState.value.selectedGroupId)
-        }
-        profileEditorLauncher.launch(intent)
-    }
-
-    private fun setSelectServer(guid: String) {
-        val selected = mainViewModel.uiState.value.selectedGuid
-        if (guid != selected) {
-            mainViewModel.updateSelectedGuid(guid)
-            LauncherManager.restartService(this)
+    @Composable
+    private fun YouTubeLogoBadge() {
+        Canvas(modifier = Modifier.size(width = 30.dp, height = 22.dp)) {
+            drawRoundRect(
+                color = Color(0xFFFF0033),
+                topLeft = Offset.Zero,
+                size = size,
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            )
+            val path = Path().apply {
+                moveTo(size.width * 0.40f, size.height * 0.27f)
+                lineTo(size.width * 0.68f, size.height * 0.50f)
+                lineTo(size.width * 0.40f, size.height * 0.73f)
+                close()
+            }
+            drawPath(path = path, color = Color.White)
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
-            moveTaskToBack(false)
-            return true
+    @Composable
+    private fun SearchIcon() {
+        Canvas(modifier = Modifier.size(22.dp)) {
+            val stroke = 2.dp.toPx()
+            val radius = size.minDimension * 0.34f
+            val center = Offset(size.width * 0.42f, size.height * 0.42f)
+            drawCircle(
+                color = Color.White,
+                radius = radius,
+                center = center,
+                style = Stroke(width = stroke)
+            )
+            drawLine(
+                color = Color.White,
+                start = Offset(center.x + radius * 0.72f, center.y + radius * 0.72f),
+                end = Offset(size.width * 0.90f, size.height * 0.90f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
         }
-        return super.onKeyDown(keyCode, event)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Composable
+    private fun YouTubeWebViewScreen() {
+        DisposableEffect(Unit) {
+            onDispose {
+                activeWebView?.stopLoading()
+            }
+        }
+
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0F0F0F))
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            factory = { ctx ->
+                val root = FrameLayout(ctx).apply {
+                    setBackgroundColor(AndroidColor.parseColor("#0F0F0F"))
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+
+                val fsContainer = FrameLayout(ctx).apply {
+                    setBackgroundColor(AndroidColor.BLACK)
+                    visibility = View.GONE
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+                fullscreenContainer = fsContainer
+
+                val webView = WebView(ctx).apply {
+                    setBackgroundColor(AndroidColor.parseColor("#0F0F0F"))
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        loadsImagesAutomatically = true
+                        builtInZoomControls = false
+                        displayZoomControls = false
+                        setSupportMultipleWindows(false)
+                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    }
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val uri = request?.url ?: return true
+                            val scheme = uri.scheme?.lowercase().orEmpty()
+                            if (scheme != "https" && scheme != "http") {
+                                // Блокируем intent://, vnd.youtube://, market:// и выход в браузер
+                                return true
+                            }
+                            val host = uri.host?.lowercase().orEmpty()
+                            val allowed = host == "youtube.com" ||
+                                host.endsWith(".youtube.com") ||
+                                host == "youtu.be" ||
+                                host == "youtube-nocookie.com" ||
+                                host.endsWith(".youtube-nocookie.com")
+                            // Любые сторонние ссылки блокируются намертво
+                            return !allowed
+                        }
+                    }
+
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            if (view == null) {
+                                callback?.onCustomViewHidden()
+                                return
+                            }
+                            if (customVideoView != null) {
+                                callback?.onCustomViewHidden()
+                                return
+                            }
+                            customVideoView = view
+                            customVideoCallback = callback
+                            fsContainer.addView(
+                                view,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                            fsContainer.visibility = View.VISIBLE
+                        }
+
+                        override fun onHideCustomView() {
+                            val view = customVideoView ?: return
+                            fsContainer.removeView(view)
+                            fsContainer.visibility = View.GONE
+                            customVideoView = null
+                            customVideoCallback?.onCustomViewHidden()
+                            customVideoCallback = null
+                        }
+                    }
+
+                    loadUrl(YOUTUBE_HOME_URL)
+                }
+
+                activeWebView = webView
+                root.addView(webView)
+                root.addView(fsContainer)
+                root
+            }
+        )
     }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stealth_app_name" translatable="false">YouTube</string>
+    <string name="shortcut_shorts" translatable="false">Shorts</string>
+    <string name="shortcut_search" translatable="false">Поиск</string>
+    <string name="shortcut_subs" translatable="false">Подписки</string>
+</resources>
