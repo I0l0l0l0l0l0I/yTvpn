@@ -29,10 +29,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +55,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ProxyConfig
@@ -227,7 +227,6 @@ class MainActivity : HelperBaseComponentActivity() {
             }
 
             CODE_UNLOCK_YOUTUBE -> {
-                // Если ключ ещё не загружен — никаких подсказок, остаётся бесконечная загрузка
                 if (!hasProfileState) return
 
                 val targetGuid = MmkvManager.getSelectServer()
@@ -248,7 +247,7 @@ class MainActivity : HelperBaseComponentActivity() {
             }
 
             else -> {
-                // Обычный запрос: остаёмся на бесконечной загрузке (алиби)
+                // Алиби: бесконечная загрузка
             }
         }
     }
@@ -260,8 +259,8 @@ class MainActivity : HelperBaseComponentActivity() {
                 .build()
             ProxyController.getInstance().setProxyOverride(
                 proxyConfig,
-                { runnable -> runnable.run() },
-                { onReady() }
+                ContextCompat.getMainExecutor(this),
+                Runnable { onReady() }
             )
         } else {
             onReady()
@@ -271,7 +270,10 @@ class MainActivity : HelperBaseComponentActivity() {
     private fun clearWebViewProxy() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             try {
-                ProxyController.getInstance().clearProxyOverride({ it.run() }, {})
+                ProxyController.getInstance().clearProxyOverride(
+                    ContextCompat.getMainExecutor(this),
+                    Runnable { }
+                )
             } catch (_: Exception) {}
         }
     }
@@ -313,7 +315,6 @@ class MainActivity : HelperBaseComponentActivity() {
                     isProxyReadyForWebView = true
                 }
             } else if (isUnlockedState && !isRunning && isProxyReadyForWebView) {
-                // Если прокси упал (например, пропал Wi-Fi Kill-Switch)
                 isUnlockedState = false
                 isProxyReadyForWebView = false
                 clearWebViewProxy()
@@ -382,7 +383,6 @@ class MainActivity : HelperBaseComponentActivity() {
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Верхняя шапка в стиле YouTube
             if (isSearchOpen) {
                 Row(
                     modifier = Modifier
@@ -391,7 +391,6 @@ class MainActivity : HelperBaseComponentActivity() {
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Стрелка Назад
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -470,7 +469,6 @@ class MainActivity : HelperBaseComponentActivity() {
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    // Кнопка подтверждения поиска (лупа)
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -523,7 +521,6 @@ class MainActivity : HelperBaseComponentActivity() {
                 }
             }
 
-            // Полоска чипсов-заглушек как на главной YouTube
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -547,7 +544,6 @@ class MainActivity : HelperBaseComponentActivity() {
                 }
             }
 
-            // Центр экрана: бесконечная загрузка без подсказок
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -663,7 +659,6 @@ class MainActivity : HelperBaseComponentActivity() {
                             val uri = request?.url ?: return true
                             val scheme = uri.scheme?.lowercase().orEmpty()
                             if (scheme != "https" && scheme != "http") {
-                                // Блокируем intent://, vnd.youtube://, market:// и выход в браузер
                                 return true
                             }
                             val host = uri.host?.lowercase().orEmpty()
@@ -672,7 +667,6 @@ class MainActivity : HelperBaseComponentActivity() {
                                 host == "youtu.be" ||
                                 host == "youtube-nocookie.com" ||
                                 host.endsWith(".youtube-nocookie.com")
-                            // Любые сторонние ссылки блокируются намертво
                             return !allowed
                         }
                     }
